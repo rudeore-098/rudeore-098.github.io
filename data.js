@@ -23,7 +23,7 @@ window.SITE = {
     ],
   },
 
-  categories: [{ id: 'ai-research', name: 'AI·연구' }, { id: 'project', name: '프로젝트' }, { id: 'review', name: '후기' }, { id: 'paper-review', name: '논문 리뷰' }],
+  categories: [{ id: 'ai-research', name: 'AI·연구' }, { id: 'project', name: '프로젝트' }, { id: 'review', name: '후기' }, { id: 'paper-review', name: '논문 리뷰' }, { id: 'study', name: '공부' }],
 
   posts: [
     {
@@ -60,6 +60,13 @@ window.SITE = {
       category: 'paper-review',
       tags: ['Transformer', '해석 가능성', 'Induction Head'],
       summary: 'Transformer가 학습한 가중치를 역설계해 내부 계산을 설명하는 논문을 Residual Stream, QK·OV Circuit, Induction Head를 중심으로 정리했습니다.',
+    },
+    {
+      url: 'pages/deep-learning-2.html', lang: 'ko',
+      title: '밑바닥부터 시작하는 딥러닝 2를 읽고',
+      category: 'study',
+      tags: ['단어 벡터', 'RNN', 'Attention', 'Transformer'],
+      summary: '단어를 벡터로 표현하는 방법부터 RNN·LSTM, Seq2Seq와 Attention, Transformer까지 책을 읽으며 정리한 내용입니다.',
     },
   ],
 
