@@ -68,6 +68,13 @@ window.SITE = {
       tags: ['단어 벡터', 'RNN', 'Attention', 'Transformer'],
       summary: '단어를 벡터로 표현하는 방법부터 RNN·LSTM, Seq2Seq와 Attention, Transformer까지 책을 읽으며 정리한 내용입니다.',
     },
+    {
+      url: 'pages/transformer-bert-gpt1.html', lang: 'ko',
+      title: 'Transformer를 읽고, BERT와 GPT-1까지',
+      category: 'study',
+      tags: ['Transformer', 'BERT', 'GPT-1', 'Attention'],
+      summary: 'Attention Is All You Need를 읽고 Transformer의 Encoder와 Decoder가 BERT와 GPT-1의 사전학습에 어떻게 이어지는지 정리했습니다.',
+    },
   ],
 
   // Section order on the main page, and labels used everywhere.
