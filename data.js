@@ -75,6 +75,13 @@ window.SITE = {
       tags: ['Transformer', 'BERT', 'GPT-1', 'Attention'],
       summary: 'Attention Is All You Need를 읽고 Transformer의 Encoder와 Decoder가 BERT와 GPT-1의 사전학습에 어떻게 이어지는지 정리했습니다.',
     },
+    {
+      url: 'pages/gpt2-gpt3-t5.html', lang: 'ko',
+      title: 'GPT-2, GPT-3 그리고 T5',
+      category: 'study',
+      tags: ['GPT-2', 'GPT-3', 'T5', 'In-context Learning'],
+      summary: 'GPT-2·GPT-3·T5를 읽고 과제를 모델에 전달하는 방식과, 새 과제에 적응할 때 가중치가 바뀌는 시점을 비교했습니다.',
+    },
   ],
 
   // Section order on the main page, and labels used everywhere.

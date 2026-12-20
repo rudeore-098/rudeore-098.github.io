@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="text-scale" content="scale" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="GPT-2·GPT-3·T5를 읽고 프롬프트와 Fine-tuning으로 과제를 전달하는 방식을 비교한 공부 기록." />
+    <title>GPT-2, GPT-3 그리고 T5 · Wonseok Choi</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable.min.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700&display=swap" />
+    <link rel="stylesheet" href="../styles.css?v=20261129d" />
+  </head>
+  <body data-page="post" data-root="../">
+    <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+
+    <header class="site-nav">
+      <div class="wrap">
+        <a class="logo" href="../">Wonseok Choi</a>
+        <nav aria-label="주 메뉴">
+          <a href="../">Home</a>
+          <a href="../blog/" aria-current="page">Blog</a>
+          <a href="../timeline/">Timeline</a>
+          <a class="nav-cv" href="../files/cv.pdf?v=20261129" target="_blank" rel="noopener">CV<span class="sr-only">(새 탭에서 열림)</span></a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main" class="wrap detail post-page">
+      <a class="back" href="../blog/">← 블로그 목록</a>
+      <p class="post-type">공부</p>
+      <article lang="ko">
+        <h1>GPT-2, GPT-3 그리고 T5</h1>
+        <blockquote><p><a href="transformer-bert-gpt1.html">앞 글</a>에서는 Transformer의 Encoder와 Decoder가 BERT와 GPT-1에서 어떻게 쓰이는지 정리했다. GPT-1은 다음 토큰을 맞히며 사전학습하고, 문장 분류나 독해에 쓸 때는 과제에 맞게 Fine-tuning 했다. 이번에는 그다음 논문들을 읽으면서 과제를 모델에 어떤 형태로 넘기는지, 그리고 과제를 바꿀 때 가중치는 언제 바뀌는지 중심으로 후속 연구들을 보고 정리를 하였다.</p></blockquote>
+
+        <h2>GPT-2</h2>
+        <p>GPT-1과 GPT-2는 둘 다 <strong>Decoder-only Transformer</strong>이고, 앞 문맥을 보고 다음 토큰을 맞히도록 학습한다. GPT-2 논문에서 바뀐 질문은 이렇게 학습한 모델에 <strong>과제별 Fine-tuning을 거치지 않고도</strong> 번역, 요약, 질의응답을 시킬 수 있느냐였다.</p>
+        <p>GPT-2는 Reddit에서 일정 기준 이상의 추천 점수를 받은 게시물이 연결한 웹페이지를 모아 만든 <strong>WebText</strong>로 학습했다. 웹 문서에는 설명 뒤에 요약이 나오거나 질문 뒤에 답이 이어지는 등 여러 형식이 들어 있다. 논문의 가설은 이런 문서의 다음 토큰을 계속 맞히는 과정에서, 그 형식에 맞는 내용을 이어 쓰는 패턴도 함께 배울 수 있다는 것이었다.</p>
+        <p>구조는 GPT-1에서 본 <strong>Causal Self-Attention</strong>을 유지했다. Layer Normalization의 위치를 바꾸고 Context Window를 512에서 1,024토큰으로 늘렸다. 가장 큰 모델은 약 <strong>1.5B 파라미터</strong>였고, 입력은 <strong>Byte-level BPE</strong>로 토큰화했다.</p>
+
+        <h3>기사 뒤에 TL;DR:을 붙이면?</h3>
+        <p>요약 실험에서는 기사 끝에 <code>TL;DR:</code>을 붙인 뒤, GPT-2가 이어서 생성한 텍스트를 요약으로 사용했다. 같은 모델에서 이 문구를 넣었을 때 평균 ROUGE F1은 <strong>21.40</strong>, 뺐을 때는 <strong>15.03</strong>이었다. 단서 하나로 출력이 요약에 가까워졌지만, 모델이 기사 뒷부분에 치우치거나 구체적인 사실을 혼동하는 경우도 있었다.</p>
+        <p>CoQA에서는 지문과 대화 내역, 현재 질문에 이어 <code>A:</code>를 붙였다. 그렇게 답변을 생성했을 때 <strong>55 F1</strong>이 나왔다. 번역 실험에서는 이미 <code>원문 = 번역문</code> 형태의 예시를 프롬프트에 넣었다. GPT-2 논문에서 말하는 <strong>과제별 가중치 업데이트 없이 평가했다는 것</strong>과 <strong>프롬프트에 풀이 예시가 몇 개 들어갔는지</strong>를 각각 봐야 뒤의 GPT-3와 연결이 된다.</p>
+        <p><a href="https://wonseok-devlog.tistory.com/6" target="_blank" rel="noopener noreferrer">[Paper Review] Language Models are Unsupervised Multitask Learners (GPT-2)<span class="sr-only">(새 탭에서 열림)</span></a></p>
+
+        <h2>GPT-3</h2>
+        <p>GPT-2에서도 프롬프트에 예시를 넣었다면, GPT-3 논문에서 새로 확인한 건 뭘까. GPT-3는 <strong>같은 가중치에서 예시 수를 바꿔 보고, 그 효과가 모델 크기에 따라 어떻게 달라지는지</strong> 여러 과제에서 비교했다. 가장 큰 모델은 <strong>175B 파라미터</strong>였고, Context Window는 <strong>2,048토큰</strong>이었다. 구조는 GPT-2를 따라가되 Transformer layer에서 Dense Attention과 Locally Banded Sparse Attention을 번갈아 사용했다.</p>
+
+        <h3>Zero-shot, One-shot, Few-shot</h3>
+        <p>같은 번역 문제를 세 가지 방식으로 넣어보면 차이가 보인다.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="shots-caption">
+          <table>
+            <caption id="shots-caption">프롬프트에 넣는 예시 수</caption>
+            <thead><tr><th scope="col">설정</th><th scope="col">프롬프트에 들어가는 내용</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Zero-shot</th><td>프랑스어로 번역하라는 지시와 문제만 넣는다.</td></tr>
+              <tr><th scope="row">One-shot</th><td><code>Good morning → Bonjour</code> 같은 정답 예시 한 개를 보여준 뒤 문제를 넣는다.</td></tr>
+              <tr class="plain"><th scope="row">Few-shot</th><td>같은 형식의 번역 예시를 여러 개 보여준 뒤 문제를 넣는다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>세 설정 모두 가중치를 고정한 채 다음 토큰을 생성한다. 풀이 예시는 추론할 때 <strong>입력 시퀀스 앞부분에 놓이는 토큰</strong>이다. 예시가 달라지면 Causal Self-Attention이 참조하는 문맥도 달라져, 같은 가중치에서도 뒤에 이어질 토큰의 확률이 바뀐다. 논문에서는 이를 <strong>In-context Learning</strong>으로 설명한다.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="qa-caption">
+          <table>
+            <caption id="qa-caption">지문 없이 답하는 질의응답 결과</caption>
+            <thead><tr><th scope="col">과제</th><th scope="col">Zero-shot</th><th scope="col">One-shot</th><th scope="col">Few-shot</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Natural Questions</th><td>14.6%</td><td>23.0%</td><td>29.9%</td></tr>
+              <tr><th scope="row">WebQuestions</th><td>14.4%</td><td>25.3%</td><td>41.5%</td></tr>
+              <tr class="plain"><th scope="row">TriviaQA</th><td>64.3%</td><td>68.0%</td><td>71.2%</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>위 세 과제에서는 예시를 넣었을 때 점수가 올랐다. WiC처럼 두 문장에서 단어가 같은 의미로 쓰였는지 판별하는 과제에서는 Few-shot을 써도 무작위 선택에 가까웠다. GPT-1에 같은 형식을 주면 어디까지 답할 수 있었는지는 각 논문의 대표 평가만으로 단정하기 어렵다. 두 모델을 같은 프롬프트와 평가 조건에 놓고 비교해야 알 수 있는 부분이다. 나머지 평가와 웹 학습 데이터의 중복 문제는 <a href="https://wonseok-devlog.tistory.com/7" target="_blank" rel="noopener noreferrer">[Paper Review] Language Models are Few-Shot Learners (GPT-3)<span class="sr-only">(새 탭에서 열림)</span></a>에 정리했다.</p>
+
+        <h2>T5, Text-to-Text Transfer Transformer</h2>
+        <p>T5 논문에서 잡은 기준은 <strong>모든 과제의 입력과 출력을 텍스트로 표현하는 것</strong>이었다.</p>
+        <p>번역은 번역문을, 감성 분류는 <code>positive</code> 같은 라벨을, 질의응답은 답을 텍스트로 생성한다. 입력 앞에는 <code>sst2 sentence:</code>나 <code>translate English to German:</code>처럼 과제를 나타내는 문자열을 붙였다. 이렇게 입출력 형식을 맞춰두고 구조, 사전학습 목표, 데이터, Fine-tuning 방법을 바꿔가며 비교했다.</p>
+        <p>모델은 원래 Transformer에서 본 <strong>Encoder–Decoder 구조</strong>다. Encoder가 입력을 양방향으로 읽고, Decoder는 <strong>Cross-Attention으로 Encoder의 출력</strong>을 참고한다. 동시에 Causal Self-Attention으로 지금까지 나온 출력 토큰을 보고 다음 토큰을 생성한다. 위치 정보는 Self-Attention 점수에 학습된 <strong>Relative Position Bias</strong>를 더해 반영했다.</p>
+
+        <h3>가려진 구간만 출력하기</h3>
+        <p>T5는 Common Crawl에서 영어 웹 텍스트를 정제한 약 <strong>750GB 규모의 C4</strong>로 사전학습했다. 최종 설정에서는 전체 토큰의 약 15%를 평균 길이 3인 구간으로 가렸고, 가려진 각 구간을 서로 다른 <strong>Sentinel Token</strong> 하나로 바꿨다. Decoder는 원문에서 빠진 구간을 순서대로 생성한다.</p>
+        <p>예를 들어 원문이 <code>The keys are in the blue bag.</code>이고 <code>in the blue</code>를 가리면, Encoder에 들어가는 텍스트는 <code>The keys are &lt;extra_id_0&gt; bag.</code>이 된다. Decoder의 학습 정답은 <code>&lt;extra_id_0&gt; in the blue &lt;extra_id_1&gt;</code>이다. 앞 글의 BERT도 가려진 내용을 맞혔는데, BERT는 <strong>Encoder의 각 예측 위치에서 원래 토큰을 맞히고</strong>, T5는 <strong>Decoder에서 빠진 구간을 별도의 시퀀스로 생성한다</strong>는 차이가 있다.</p>
+        <p>원 논문의 주요 설정에서는 이렇게 사전학습한 모델을 목표 과제의 정답 데이터로 <strong>Fine-tuning</strong>했다.</p>
+        <p><a href="https://wonseok-devlog.tistory.com/8" target="_blank" rel="noopener noreferrer">[Paper Review] Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer (T5)<span class="sr-only">(새 탭에서 열림)</span></a></p>
+
+        <hr />
+        <h2>세 모델을 비교하며</h2>
+        <blockquote><p>3가지의 연구논문을 읽었고 비교해보고 나아가 궁금한 점들을 돌아보았다.</p></blockquote>
+
+        <h3>구조적 차이</h3>
+        <p>가장 먼저 눈에 들어온 건 구조의 차이였다. GPT-2와 GPT-3는 <strong>Decoder-only</strong> 구조를 사용하고, T5는 <strong>Encoder–Decoder</strong> 구조를 사용한다. 셋 다 텍스트를 입력받아 텍스트를 생성하는데, 이 차이가 실제로 어디에서 드러나는지 궁금했다.</p>
+        <p>앞에서 공부했던 Transformer를 떠올려봤다. <strong>Encoder</strong>는 양방향 Self-Attention으로 입력 토큰마다 주변 문맥이 반영된 벡터를 만든다. <strong>Decoder</strong>는 Causal Self-Attention으로 앞서 생성한 출력을 읽고, Cross-Attention으로 Encoder의 출력을 참고하면서 다음 토큰을 예측한다.</p>
+
+        <h3>같은 질의응답을 넣어봤을 때</h3>
+        <p>지문이 <code>The keys are in the blue bag.</code>이고 질문이 <code>Where are the keys?</code>라고 해보자.</p>
+        <p><strong>T5</strong>에서는 지문과 질문이 먼저 Encoder에 들어간다. Decoder는 지금까지 생성한 답을 Causal Self-Attention으로 보고, 지문과 질문의 정보는 Cross-Attention으로 Encoder 출력에서 가져온다.</p>
+        <p><strong>GPT-2와 GPT-3</strong>에서는 지문과 질문, 그리고 생성 중인 답이 하나의 시퀀스에 놓인다. 답의 다음 토큰을 예측하는 위치에서 Causal Self-Attention으로 앞에 있는 지문과 질문, 앞서 생성한 답을 함께 참고한다.</p>
+
+        <h3>과제를 어떻게 알려줄까?</h3>
+        <p>같은 질문을 넣어보니 답을 만들 때 지문을 어디에서 읽는지는 이해가 됐다. 그다음 궁금했던 건 <strong>문제와 정답의 관계를 모델에 언제 알려주는가</strong>였다. T5 논문의 주요 설정에서는 지문과 질문에 대한 정답을 학습 목표로 사용해 모델을 Fine-tuning했다. GPT-3의 Few-shot 설정에서는 정답이 포함된 풀이 예시를 새 문제 앞에 붙인다. 가중치는 고정하고, 예시는 답을 생성할 때 문맥으로 사용한다.</p>
+        <p>이 차이를 보고 앞에서 읽은 GPT-1과 GPT-2도 다시 떠올려봤다. 각 모델이 사전학습에서 무엇을 예측했고, 새 과제를 풀 때 정답이나 예시를 어디에 사용했는지 정리해봤다.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="training-caption">
+          <table>
+            <caption id="training-caption">모델별 사전학습 목표와 새 과제를 주는 방식</caption>
+            <thead><tr><th scope="col">모델</th><th scope="col">사전학습 목표</th><th scope="col">원 논문에서 새 과제를 주는 방식</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">GPT-1</th><td>Next-Token Prediction</td><td>과제의 정답 라벨로 가중치를 Fine-tuning하고, 입력 끝 토큰의 벡터로 라벨을 예측했다.</td></tr>
+              <tr><th scope="row">GPT-2</th><td>Next-Token Prediction</td><td>가중치를 고정하고 <code>A:</code>나 <code>TL;DR:</code> 같은 단서를 줬다. 번역과 일부 질의응답에는 풀이 예시도 넣었다.</td></tr>
+              <tr><th scope="row">GPT-3</th><td>Next-Token Prediction</td><td>가중치를 고정하고 프롬프트 예시 수를 바꿔 Zero-shot, One-shot, Few-shot을 비교했다.</td></tr>
+              <tr class="plain"><th scope="row">T5</th><td>Span Corruption</td><td>과제 입출력을 텍스트로 맞추고 그 텍스트 쌍으로 Fine-tuning했다.</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>읽고 나서</h3>
+        <p>논문들을 이어서 읽으니, 같은 Transformer를 쓰면서도 <strong>사전학습한 모델에 새 과제를 어떻게 맡길지</strong>에 대한 답은 조금씩 달랐다. GPT-1은 다음 토큰을 예측하며 배운 가중치를 가져와 과제별로 Fine-tuning했다. GPT-2는 가중치를 그대로 둔 채 <code>TL;DR:</code> 같은 단서로 요약을 유도했고, GPT-3는 예시를 몇 개 보여주느냐에 따라 같은 모델의 성능이 어떻게 달라지는지 비교했다. T5는 분류나 번역, 질의응답의 입출력을 모두 텍스트로 맞춰 여러 과제를 같은 학습 방식으로 다뤘다.</p>
+        <p>특히 GPT-3와 T5를 비교하면서 <strong>과제를 텍스트로 표현하는 것과 모델이 그 과제에 적응하는 방식</strong>을 따로 생각하게 됐다. 둘 다 질문을 텍스트로 받아 답을 생성한다. 다만 논문에서 T5의 정답 예시는 Fine-tuning할 때 가중치를 조정하는 데 쓰였고, GPT-3의 풀이 예시는 답을 생성하는 순간에 참고할 문맥으로 쓰였다. 겉으로는 비슷한 질의응답이라도, 정답을 언제 어떻게 보여주는지에 따라 모델에 과제를 맡기는 과정이 달랐다.</p>
+        <p>이 흐름을 보고 나니 지금 쓰는 <strong>프롬프트 엔지니어링</strong>이라는 말이 왜 나왔는지 조금은 이해할 수 있었다. 모델의 가중치를 그대로 둬도 과제를 설명하는 문구나 풀이 예시에 따라 답의 형식과 성능이 달라졌다. 동시에 GPT-2는 요약처럼 보이는 글을 생성하고도 기사 속 사실을 혼동했고, GPT-3도 예시가 있어도 어려워하는 과제가 있었다. 지금은 자연스럽게 쓰는 방법들이 당시에는 <strong>어떤 입력을 주면 원하는 답이 나오고, 그 답이 실제로 얼마나 나아지는지</strong>하나씩 확인해야 했던 실험이었다는 점이 기억에 남았다.</p>
+
+        <hr />
+        <h3>읽은 논문</h3>
+        <ul>
+          <li>Radford et al., <a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf" target="_blank" rel="noopener noreferrer">Language Models are Unsupervised Multitask Learners<span class="sr-only">(새 탭에서 열림)</span></a></li>
+          <li>Brown et al., <a href="https://arxiv.org/abs/2005.14165" target="_blank" rel="noopener noreferrer">Language Models are Few-Shot Learners<span class="sr-only">(새 탭에서 열림)</span></a></li>
+          <li>Raffel et al., <a href="https://jmlr.org/papers/v21/20-074.html" target="_blank" rel="noopener noreferrer">Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer<span class="sr-only">(새 탭에서 열림)</span></a></li>
+        </ul>
+      </article>
+    </main>
+
+    <footer class="site-foot">© <span id="year"></span> Wonseok Choi</footer>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="../data.js?v=20261220"></script>
+    <script src="../app.js?v=20261129d"></script>
+  </body>
+</html>
