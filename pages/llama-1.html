@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="text-scale" content="scale" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="LLaMA 1을 읽고 모델 크기와 학습 토큰 수, RMSNorm·SwiGLU·RoPE, 질의응답 결과와 Instruction Fine-tuning을 정리한 공부 기록." />
+    <title>LLaMA 1을 읽고 · Wonseok Choi</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable.min.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700&display=swap" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <link rel="stylesheet" href="../styles.css?v=20261221b" />
+  </head>
+  <body data-page="post" data-root="../">
+    <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+
+    <header class="site-nav">
+      <div class="wrap">
+        <a class="logo" href="../">Wonseok Choi</a>
+        <nav aria-label="주 메뉴">
+          <a href="../">Home</a>
+          <a href="../blog/" aria-current="page">Blog</a>
+          <a href="../timeline/">Timeline</a>
+          <a class="nav-cv" href="../files/cv.pdf?v=20261129" target="_blank" rel="noopener">CV<span class="sr-only">(새 탭에서 열림)</span></a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main" class="wrap detail post-page">
+      <a class="back" href="../blog/">← 블로그 목록</a>
+      <p class="post-type">공부</p>
+      <article lang="ko">
+        <h1>LLaMA 1을 읽고</h1>
+        <blockquote><p>앞 글에서는 GPT-2와 GPT-3가 사전학습한 모델에 프롬프트로 과제를 주는 방식을 살펴봤다. LLaMA 논문을 읽으면서는 질문이 모델을 사용하는 순간에서 모델을 학습시키는 과정으로 옮겨갔다. 같은 Decoder-only Transformer라면, 목표 성능을 얻으면서 실제로 사용할 때 계산 부담을 줄이려면 모델 크기와 학습 데이터량을 어떻게 정해야 할까?</p></blockquote>
+        <p>이전 글은 <a href="gpt2-gpt3-t5.html">GPT-2, GPT-3 그리고 T5</a>에 정리했다.</p>
+
+        <h2>모델 크기와 학습 토큰 수를 같이 보기</h2>
+        <p>GPT-3 논문에서는 크기가 다른 모델을 학습시켜, 모델이 커질수록 프롬프트에 넣은 풀이 예시를 얼마나 잘 활용하는지 비교했다. LLaMA 논문은 여기에 <strong>학습이 끝난 모델을 반복해서 사용할 때 드는 추론 비용</strong>을 함께 생각했다.</p>
+        <p>논문에서 참고한 <strong>Chinchilla Scaling Laws</strong>는 정해진 학습 연산량 안에서 파라미터 수와 학습 토큰 수를 어떻게 배분하면 좋을지 살펴본 연구다. LLaMA에서 생각한 건, 비슷한 성능을 얻을 수 있다면 <strong>작은 모델을 더 많은 토큰으로 학습해 두고, 이후 요청마다 작은 모델을 실행하는 편이 유리할 수 있다</strong>는 점이었다. 학습에 드는 계산과 응답을 만들 때마다 드는 계산을 따로 보면 왜 이런 선택을 했는지 이해하기 쉬웠다.</p>
+        <p>LLaMA도 앞 문맥으로 다음 토큰을 예측하는 <strong>Autoregressive Language Modeling</strong>을 사용한다. 학습 데이터는 공개적으로 접근할 수 있는 자료에서 구성했다. Common Crawl과 C4가 데이터 혼합에서 큰 비중을 차지했고, GitHub, Wikipedia, 책, arXiv, Stack Exchange도 포함했다. C4가 T5의 사전학습 데이터였다면, 여기서는 여러 데이터 출처 중 하나로 쓰인다.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="tokens-caption">
+          <table>
+            <caption id="tokens-caption">모델별 사전학습에서 처리한 토큰 수</caption>
+            <thead><tr><th scope="col">모델</th><th scope="col">사전학습에서 처리한 토큰 수</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">LLaMA-7B, 13B</th><td>약 1.0T</td></tr>
+              <tr class="plain"><th scope="row">LLaMA-33B, 65B</th><td>약 1.4T</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2>Decoder-only 구조에서 바뀐 것</h2>
+        <p>GPT 계열에서 본 것처럼 LLaMA도 앞에 있는 토큰을 Causal Self-Attention으로 읽는다. 논문 노트에 적어둔 <strong>RMSNorm, SwiGLU, RoPE</strong>를 다시 보니 셋이 적용되는 위치가 달랐다. Normalization은 sub-layer에 들어가기 전에, SwiGLU는 FFN 안에서, RoPE는 Attention 점수를 구할 때 쓰인다.</p>
+
+        <h3>Pre-Normalization과 RMSNorm</h3>
+        <p>처음에는 Pre-Normalization과 RMSNorm을 묶어서 생각했는데, 두 용어가 가리키는 건 서로 다르다. <strong>Pre-Normalization은 정규화를 어디에 둘지</strong>, <strong>RMSNorm은 어떻게 정규화할지</strong>에 대한 선택이다.</p>
+        <p>원래 Transformer에서는 sub-layer의 결과를 residual에 더하고 나서 LayerNorm을 적용했다. LLaMA 1에서는 Attention과 FFN 각각에 들어가기 전에 RMSNorm을 적용한다. 정규화된 벡터로 sub-layer를 계산하고, 그 결과를 들어오기 전의 벡터에 더한다.</p>
+        <div class="math">$$h=x+\operatorname{Attention}\bigl(\operatorname{RMSNorm}_1(x)\bigr),\qquad y=h+\operatorname{FFN}\bigl(\operatorname{RMSNorm}_2(h)\bigr)$$</div>
+        <p>예를 들어 첫 번째 식에서 Attention이 읽는 건 정규화된 $x$이고, Residual Connection을 따라 그대로 더해지는 건 원래의 $x$다. 정규화 위치가 바뀐다는 말이 어느 경로의 값이 바뀌는지를 뜻한다는 점이 여기서 조금 더 분명해졌다.</p>
+        <p>RMSNorm은 각 토큰의 hidden vector에서 <strong>feature들을 제곱해 평균을 낸 뒤 제곱근을 취한다</strong>. 그 크기로 각 성분을 나누고 학습되는 scale $\gamma_i$를 곱한다. $\epsilon$은 분모가 0에 가까울 때 수치적으로 안정하게 계산하기 위해 더하는 작은 값이다.</p>
+        <div class="math">$$\operatorname{RMSNorm}(x)_i=\gamma_i\frac{x_i}{\sqrt{\frac{1}{d}\sum_{j=1}^{d}x_j^2+\epsilon}}$$</div>
+        <p>$x=[2,4]$를 예로 두고 학습되는 scale과 $\epsilon$을 생략하면, RMSNorm은 두 성분을 $\sqrt{10}$으로 나눠 대략 $[0.63,1.26]$을 만든다. LayerNorm은 먼저 평균 $3$을 빼고 표준편차로 나누므로 $[-1,1]$이 된다. 이 예시에서는 <strong>RMSNorm이 벡터의 크기를 맞추고, LayerNorm은 평균을 중심으로 옮기는 과정도 거친다</strong>는 차이가 보인다. <a href="https://arxiv.org/abs/1910.07467" target="_blank" rel="noopener noreferrer">RMSNorm 원 논문<span class="sr-only">(새 탭에서 열림)</span></a></p>
+
+        <h3>FFN의 SwiGLU</h3>
+        <p>Transformer에서 봤던 기본 FFN은 한 번 선형 변환하고 ReLU를 적용한 뒤, 다시 선형 변환해서 모델의 hidden size로 돌아온다. LLaMA에서는 첫 선형 변환이 두 갈래로 나뉜다. 두 경로가 <strong>같은 토큰의 벡터</strong>를 입력으로 받고, 각각 다른 가중치로 변환한다.</p>
+        <div class="math">$$g=\operatorname{SiLU}(xW_1),\qquad v=xW_3,\qquad \operatorname{FFN}(x)=(g\odot v)W_2$$</div>
+        <p>여기서 $\operatorname{SiLU}(z)=z\sigma(z)$는 Swish에서 $\beta=1$일 때의 식이다. $g$는 변환된 값을 얼마나 반영할지 조절하는 gate 쪽이고, $v$는 곱해질 feature 쪽이다. 예를 들어 $g=[0.1,1.5]$, $v=[4,2]$라면 원소별 곱은 $[0.4,3]$이 된다. 첫 성분은 작아지고 두 번째 성분은 커진다. 앞 글에서 봤던 LSTM의 forget gate와도 원소별 곱이라는 공통점이 있다. LSTM의 forget gate는 sigmoid 출력이라 값이 0과 1 사이이고, SwiGLU에서 곱하는 SiLU 출력은 음수나 1보다 큰 값도 될 수 있다.</p>
+        <p>구조를 그려보니 중간 벡터를 만드는 가중치가 하나 더 들어간다는 점도 보였다. 기존 FFN은 두 개의 projection을 쓰고 SwiGLU FFN은 세 개를 쓴다. 그래서 LLaMA 논문에서는 일반적인 FFN 중간 폭 $4d$에 $\tfrac23$를 곱한 크기를 기준으로 중간 폭을 잡았다. bias와 차원 반올림을 생략해서 계산하면, <strong>경로를 하나 추가하면서도 FFN의 파라미터 수를 비슷한 수준으로 맞출 수 있다</strong>. <a href="https://arxiv.org/abs/2002.05202" target="_blank" rel="noopener noreferrer">GLU 변형 논문<span class="sr-only">(새 탭에서 열림)</span></a> · <a href="https://arxiv.org/pdf/2302.13971" target="_blank" rel="noopener noreferrer">LLaMA 논문 §2.2<span class="sr-only">(새 탭에서 열림)</span></a></p>
+
+        <h3>RoPE에서 위치 정보가 들어가는 곳</h3>
+        <p>Transformer 논문에서는 Token Embedding에 Sinusoidal Positional Encoding을 더했다. T5에서는 Query와 Key 사이의 상대적 위치에 따른 값을 Attention 점수에 더했다. LLaMA의 <strong>RoPE(Rotary Position Embedding)</strong>는 각 Attention layer에서 <strong>Query와 Key를 작은 2차원 쌍으로 나눠 회전시킨 뒤 내적</strong>한다. Value는 이 회전 과정에 들어가지 않는다.</p>
+        <p>한 쌍만 떼어서 보면, 위치가 $m$인 Query는 $m\theta$만큼, 위치가 $n$인 Key는 $n\theta$만큼 회전한다. 회전된 두 벡터를 내적할 때 Query 쪽 회전 행렬에 전치가 붙는다. 회전 행렬의 전치는 반대 방향의 회전이므로, 두 회전을 합치면 위치 차이에 해당하는 회전이 남는다.</p>
+        <div class="math">$$(q_m')^\top k_n'=q_m^\top R(m\theta)^\top R(n\theta)k_n=q_m^\top R\bigl((n-m)\theta\bigr)k_n$$</div>
+        <p>Query 위치가 5이고 Key 위치가 3이면, 이 쌍의 상대 회전은 $(3-5)\theta=-2\theta$다. 두 위치를 함께 10칸 옮겨 15와 13으로 두어도 상대 회전은 같다. 실제 Attention 점수에는 $q_m$과 $k_n$에 담긴 내용도 함께 들어간다. 이 예시로 보려던 건 <strong>위치에 따른 회전 항이 두 위치의 차이로 정리된다</strong>는 점이다.</p>
+        <p>실제 벡터에는 이런 2차원 쌍이 여러 개 있고 각 쌍마다 $\theta$가 다르다. 같은 한 칸 차이도 쌍마다 다른 각도로 반영된다. 앞에서 읽었던 T5와 연결해서 기억하면, T5는 <strong>점수를 구한 뒤 상대 위치에 따른 bias를 더하고</strong>, RoPE는 <strong>점수를 구하기 전에 Q와 K를 회전</strong>시킨다. <a href="https://arxiv.org/abs/2104.09864" target="_blank" rel="noopener noreferrer">RoFormer 논문<span class="sr-only">(새 탭에서 열림)</span></a></p>
+        <p>학습 구현에서도 메모리와 계산을 줄이는 방법을 썼다. Causal Mask로 가려지는 점수를 계산하지 않는 Attention 구현을 사용했고, 역전파에 필요한 일부 activation은 저장해 두는 대신 필요할 때 다시 계산했다. 데이터 비율과 세부 구조는 <a href="https://app.notion.com/p/43df535510f780179df2c8469cbb4263" target="_blank" rel="noopener noreferrer">LLaMA: Open and Efficient Foundation Language Models 논문 노트<span class="sr-only">(새 탭에서 열림)</span></a>에 정리했다.</p>
+
+        <h2>GPT-3에서 본 질의응답 결과와 비교하기</h2>
+        <p>앞 글에서 GPT-3의 Few-shot 결과를 볼 때 썼던 <strong>Natural Questions</strong>가 LLaMA 논문에도 나왔다. 지문이나 검색 결과를 따로 주지 않고 답을 맞히는 <strong>Closed-book QA</strong>다. 논문 표 4의 Exact Match 결과 중 일부를 옮겨봤다.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="qa-caption">
+          <table>
+            <caption id="qa-caption">Natural Questions의 Exact Match 결과</caption>
+            <thead><tr><th scope="col">모델</th><th scope="col">Zero-shot</th><th scope="col">One-shot</th><th scope="col">64-shot</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">GPT-3 175B</th><td>14.6</td><td>23.0</td><td>29.9</td></tr>
+              <tr><th scope="row">LLaMA-13B</th><td>20.1</td><td>23.4</td><td>31.9</td></tr>
+              <tr class="plain"><th scope="row">LLaMA-65B</th><td>23.8</td><td>31.0</td><td>39.9</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>이 표에서는 LLaMA-13B가 GPT-3 175B보다 작은 모델인데도 세 설정에서 모두 높은 점수를 기록했다. 과제에 따라 결과는 달랐다. 여러 분야의 지식을 묻는 <strong>MMLU 5-shot</strong>에서는 LLaMA-65B가 63.4%, Chinchilla-70B가 67.5%였다. 모델마다 학습 데이터와 구조, 학습 조건이 함께 달라졌기 때문에, Natural Questions의 점수 차이에서 학습 토큰 수 하나의 효과를 떼어내기는 어렵다.</p>
+
+        <h2>Few-shot과 Instruction Fine-tuning</h2>
+        <p>앞에서 본 GPT-3의 Few-shot은 <strong>가중치를 고정하고 프롬프트에 예시를 추가하는 방식</strong>이었다. LLaMA 논문에서도 기본 모델은 Zero-shot과 Few-shot으로 평가했고, 별도로 65B 모델을 지시문 데이터로 Fine-tuning한 <strong>LLaMA-I</strong>도 실험했다. MMLU에서 같은 5-shot 설정으로 비교했을 때 기본 65B는 63.4%, LLaMA-I는 68.9%였다.</p>
+        <p>둘 다 예시나 지시문을 사용한다는 점 때문에 같이 묶어 생각하기 쉬웠다. 실제로는 <strong>추론할 때 읽을 예시를 더하는 것</strong>과 <strong>추론 전에 지시문 데이터로 가중치를 업데이트하는 것</strong>이 서로 다른 단계였다. LLaMA-I의 점수는 Instruction Fine-tuning을 거친 모델을 다시 5-shot으로 평가한 결과다.</p>
+
+        <h2>읽고 나서</h2>
+        <p>GPT-2와 GPT-3를 읽을 때는 같은 모델도 프롬프트에 어떤 단서나 예시를 주느냐에 따라 결과가 달라진다는 점이 기억에 남았다. LLaMA를 읽고 나니 <strong>그 프롬프트를 받는 모델을 어떤 데이터로 얼마나 학습했고, 실제로 한 번 응답할 때 비용이 얼마나 드는지</strong>도 같이 보게 됐다. T5에서는 입출력을 텍스트로 맞추고 학습 방법을 비교했다면, LLaMA에서는 같은 다음 토큰 예측을 유지하면서 모델 크기와 학습량을 조절해 추론 비용까지 고려했다.</p>
+        <p>특히 13B가 몇몇 비교에서 훨씬 큰 모델을 앞선 게 인상 깊었다. 숫자만 봤을 때는 작은 모델이 더 잘했다는 결과로 읽혔는데, 다시 보니 어떤 과제를 어떤 설정에서 평가했는지까지 봐야 의미가 분명해졌다. 앞으로도 모델을 비교할 때는 파라미터 수를 보는 데서 출발해, <strong>어떤 성능을 얻기 위해 학습과 추론에 각각 어떤 비용을 썼는지</strong>까지 같이 보고 싶다.</p>
+
+        <h3>읽은 논문</h3>
+        <ul>
+          <li>Touvron et al., <a href="https://arxiv.org/abs/2302.13971" target="_blank" rel="noopener noreferrer">LLaMA: Open and Efficient Foundation Language Models<span class="sr-only">(새 탭에서 열림)</span></a></li>
+        </ul>
+      </article>
+    </main>
+
+    <footer class="site-foot">© <span id="year"></span> Wonseok Choi</footer>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="../data.js?v=20261224"></script>
+    <script src="../app.js?v=20261129d"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.querySelector('article'), { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }] })"></script>
+  </body>
+</html>

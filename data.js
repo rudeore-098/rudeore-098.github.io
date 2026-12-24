@@ -82,6 +82,13 @@ window.SITE = {
       tags: ['GPT-2', 'GPT-3', 'T5', 'In-context Learning'],
       summary: 'GPT-2·GPT-3·T5를 읽고 과제를 모델에 전달하는 방식과, 새 과제에 적응할 때 가중치가 바뀌는 시점을 비교했습니다.',
     },
+    {
+      url: 'pages/llama-1.html', lang: 'ko',
+      title: 'LLaMA 1을 읽고',
+      category: 'study',
+      tags: ['LLaMA', 'RMSNorm', 'SwiGLU', 'RoPE'],
+      summary: '모델 크기와 학습 토큰 수, RMSNorm·SwiGLU·RoPE의 역할, GPT-3와의 질의응답 결과 및 Instruction Fine-tuning을 정리했습니다.',
+    },
   ],
 
   // Section order on the main page, and labels used everywhere.
