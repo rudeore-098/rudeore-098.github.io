@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="text-scale" content="scale" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="KV Cache가 앞 토큰의 K와 V를 재사용하는 과정과 GQA가 KV Head를 공유해 추론 비용을 줄이는 방식을 정리한 공부 기록." />
+    <title>KV Cache와 GQA를 읽고 · Wonseok Choi</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable.min.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700&display=swap" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <link rel="stylesheet" href="../styles.css?v=20261221b" />
+  </head>
+  <body data-page="post" data-root="../">
+    <a class="skip-link" href="#main">본문으로 건너뛰기</a>
+
+    <header class="site-nav">
+      <div class="wrap">
+        <a class="logo" href="../">Wonseok Choi</a>
+        <nav aria-label="주 메뉴">
+          <a href="../">Home</a>
+          <a href="../blog/" aria-current="page">Blog</a>
+          <a href="../timeline/">Timeline</a>
+          <a class="nav-cv" href="../files/cv.pdf?v=20261129" target="_blank" rel="noopener">CV<span class="sr-only">(새 탭에서 열림)</span></a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main" class="wrap detail post-page">
+      <a class="back" href="../blog/">← 블로그 목록</a>
+      <p class="post-type">공부</p>
+      <article lang="ko">
+        <h1>KV Cache와 GQA를 읽고</h1>
+        <blockquote><p>앞에서는 <a href="llama-1.html">LLaMA</a>가 모델 크기와 학습 토큰 수를 정할 때 추론 비용까지 고려했다는 점을 봤다. 이번에는 이미 학습된 모델이 답을 생성하는 과정에서 어디에 비용이 드는지 궁금했다. KV Cache를 읽으면서는 앞 토큰의 계산을 어떻게 재사용하는지 봤고, GQA 논문에서는 <strong>재사용할 K와 V를 애초에 몇 세트 만들어야 하는지</strong>를 살펴봤다.</p></blockquote>
+
+        <h2>KV Cache는 무엇을 다시 쓸까?</h2>
+        <p><code>Time flies</code>를 입력한 뒤 <code>fast</code>, <code>today</code>가 생성된다고 해보자. 설명을 위해 각 단어를 토큰 하나로 본다. 캐시가 없는 기본 구현에서는 <code>fast</code>가 생성된 다음 <code>Time flies fast</code> 전체를 다시 모델에 넣는다. 이렇게 하면 앞에서 처리한 <code>Time</code>과 <code>flies</code>의 Key와 Value도 다시 계산하게 된다.</p>
+        <p>KV Cache를 쓰면 생성 과정이 두 단계로 나뉜다. <strong>Prefill</strong>에서는 입력 전체를 한 번에 처리하고 각 layer의 K와 V를 저장한다. <strong>Decode</strong>에서는 새로 들어온 토큰의 Q, K, V를 계산하고, 새 K와 V를 기존 캐시에 더한다. 현재 Query는 그 캐시를 읽어서 다음 토큰을 예측한다. <a href="https://huggingface.co/docs/transformers/main/cache_explanation" target="_blank" rel="noopener noreferrer">Hugging Face의 캐시 설명<span class="sr-only">(새 탭에서 열림)</span></a></p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="cache-steps-caption">
+          <table>
+            <caption id="cache-steps-caption">Prefill과 Decode에서 캐시가 갱신되는 순서</caption>
+            <thead><tr><th scope="col">단계</th><th scope="col">모델에 새로 넣는 토큰</th><th scope="col">계산 뒤 캐시에 있는 토큰</th><th scope="col">다음으로 예측하는 토큰</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Prefill</th><td><code>Time flies</code></td><td><code>Time</code>, <code>flies</code></td><td><code>fast</code></td></tr>
+              <tr><th scope="row">Decode 1</th><td><code>fast</code></td><td><code>Time</code>, <code>flies</code>, <code>fast</code></td><td><code>today</code></td></tr>
+              <tr class="plain"><th scope="row">Decode 2</th><td><code>today</code></td><td><code>Time</code>, <code>flies</code>, <code>fast</code>, <code>today</code></td><td>다음 토큰</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>표를 그려보니 헷갈리던 부분이 하나 정리됐다. <strong><code>fast</code>가 예측된 순간과 <code>fast</code>의 K와 V가 캐시에 들어가는 순간은 한 단계 차이가 난다.</strong> Prefill은 <code>fast</code>를 예측하고, 다음 Forward Pass에서 <code>fast</code>를 입력받아야 그 토큰의 K와 V가 생긴다.</p>
+
+        <h2>앞 토큰의 K와 V는 왜 그대로일까?</h2>
+        <p>Decoder의 <strong>Causal Attention</strong>에서는 각 토큰이 자기 위치와 앞에 있는 위치만 볼 수 있다. <code>today</code>가 뒤에 붙어도 <code>Time</code>, <code>flies</code>, <code>fast</code>가 볼 수 있는 범위는 그대로다. 모델의 가중치와 기존 토큰 위치가 같다면, 각 layer에서 이 토큰들의 hidden state와 거기서 계산한 K와 V를 재사용할 수 있다.</p>
+        <p>여기서 Query도 값이 그대로인데 왜 캐시에 저장하지 않을까?라는 의문이 들었다. <code>fast</code>를 처리하는 단계에서 필요한 건 <code>fast</code>의 Query다. 이 Query를 캐시의 Key들과 비교해 가중치를 만들고, 그 가중치로 Value를 합친다. <code>Time</code>과 <code>flies</code>의 Query는 각 위치의 Attention 출력을 만들 때 이미 쓰였다. 이후 토큰을 처리할 때도 계속 필요한 값이 K와 V다. <a href="https://magazine.sebastianraschka.com/p/coding-the-kv-cache-in-llms" target="_blank" rel="noopener noreferrer">KV Cache 구현 글<span class="sr-only">(새 탭에서 열림)</span></a></p>
+
+        <h2>계산을 줄이면 캐시를 읽는 비용이 남는다</h2>
+        <p>지금까지 처리한 토큰이 $T$개라고 하자. 캐시 없이 전체 시퀀스를 다시 계산하면 한 head의 Attention Score는 $T\times T$ 크기다. 캐시를 사용하는 Decode 단계에서는 새 Query 한 개로 $T$개의 Key를 보므로 $1\times T$가 된다. 한 head의 차원을 고정하면 Decode 단계당 Attention 연산은 $O(T^2)$에서 $O(T)$로 줄어든다. 첫 Prefill에서는 입력 토큰 전체를 처리하고, 이후 Decode에서도 문맥이 길어질수록 읽을 K와 V가 많아진다.</p>
+        <p>이때 캐시 크기 식에서 눈에 들어온 게 <strong>KV Head의 수</strong>였다.</p>
+        <div class="math">$$M_{\mathrm{KV}}=2\times L\times B\times T\times H_{\mathrm{KV}}\times D\times S$$</div>
+        <p>$L$은 layer 수, $B$는 배치 크기, $T$는 캐시에 저장된 토큰 수, $H_{\mathrm{KV}}$는 KV Head 수, $D$는 head 차원, $S$는 원소당 바이트 수다. 앞의 2는 K와 V를 각각 저장한다는 뜻이다. 결국 <strong>같은 길이의 문맥을 처리해도 토큰마다 저장하는 K와 V가 몇 세트인지에 따라 캐시 크기가 달라진다.</strong> GQA 논문은 이 부분에서 출발한다. <a href="https://arxiv.org/abs/2305.13245" target="_blank" rel="noopener noreferrer">GQA 원 논문<span class="sr-only">(새 탭에서 열림)</span></a></p>
+
+        <h2>GQA는 K와 V를 어디까지 공유할까?</h2>
+        <p>기본 <strong>MHA</strong>에서는 각 Query Head에 대응하는 K와 V가 따로 있다. <strong>MQA</strong>는 모든 Query Head가 K와 V 한 세트를 공유하게 한다. <strong>GQA</strong>는 Query Head를 여러 그룹으로 나누고, 같은 그룹에 들어간 head끼리 K와 V 한 세트를 공유한다.</p>
+        <p>처음에는 <strong>같은 K와 V를 쓰면 같은 그룹의 head가 비슷한 일만 하게 되는 건가?</strong>라는 생각이 들었다. 식에서 다시 볼 부분은 Query다. 같은 그룹이어도 Query Projection은 head마다 따로 있다. $q_1$과 $q_2$가 같은 Key를 읽어도 내적 점수는 달라질 수 있고, 그 결과 같은 Value 벡터들을 다른 비율로 섞을 수 있다. <strong>공유하는 건 참조할 K와 V이고, 어느 위치를 얼마나 참고할지는 각 Query에서 계산한다.</strong> <a href="https://arxiv.org/abs/1911.02150" target="_blank" rel="noopener noreferrer">MQA 원 논문<span class="sr-only">(새 탭에서 열림)</span></a> · <a href="https://arxiv.org/abs/2305.13245" target="_blank" rel="noopener noreferrer">GQA 원 논문<span class="sr-only">(새 탭에서 열림)</span></a></p>
+
+        <h2>이미 학습한 MHA를 GQA로 바꾸는 방법</h2>
+        <p>논문에서는 <strong>기존 MHA 체크포인트를 변환해서 학습을 이어가는 방법</strong>을 실험했다. 예를 들어 MHA의 Query Head 8개를 두 그룹으로 나누면, 각 그룹에 기존 KV Head 4개가 대응한다. 그룹 안에 있던 <strong>Key Projection 가중치 4개를 평균</strong> 내 공유 Key Projection 하나를 만들고, Value Projection도 따로 평균 낸다. Query Projection은 기존 head별 가중치를 사용한다.</p>
+        <p>여기서 평균을 내는 대상은 <strong>체크포인트의 $W_K$와 $W_V$</strong>다. 변환된 모델에 토큰을 넣으면 그 가중치로 새로운 K와 V를 계산하고 캐시에 넣는다. 저자들은 변환 직후의 가중치를 시작점으로 삼아 기존 사전학습 설정에서 학습을 더 진행했다. 논문의 <strong>Uptraining</strong>이 이 과정이다. 대표 실험에서는 원래 사전학습 스텝 수의 <strong>5%</strong>만큼 추가로 학습했다. 초기화 방식 비교에서는 그룹 안의 head 하나를 골라 쓰거나 무작위로 시작했을 때보다 <strong>Mean Pooling</strong> 결과가 좋았다. <a href="https://arxiv.org/pdf/2305.13245" target="_blank" rel="noopener noreferrer">GQA 원 논문 §2–3<span class="sr-only">(새 탭에서 열림)</span></a></p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="gqa-results-caption">
+          <table>
+            <caption id="gqa-results-caption">T5-XXL 실험의 평균 평가 점수와 추론 시간</caption>
+            <thead><tr><th scope="col">T5-XXL 실험</th><th scope="col">평균 평가 점수</th><th scope="col">논문에 보고된 추론 시간</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">MHA-XXL</th><td>47.2</td><td>1.51초</td></tr>
+              <tr><th scope="row">MQA-XXL</th><td>46.6</td><td>0.24초</td></tr>
+              <tr class="plain"><th scope="row">GQA-8-XXL</th><td>47.1</td><td>0.28초</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>GQA-8은 이 실험에서 <strong>MHA와 비슷한 점수를 내면서 MQA에 가까운 추론 시간</strong>을 기록했다. 수치는 T5.1.1 계열 모델을 TPUv4에서 평가한 결과다. 논문에서는 Decoder의 Self-Attention과 Cross-Attention에 MQA와 GQA를 적용했다. 이 결과를 보니 그룹 수는 <strong>캐시를 얼마나 줄일지, 각 Query Head에 얼마나 많은 독립적인 K와 V를 남겨둘지</strong>를 함께 결정하는 값이었다. <a href="https://arxiv.org/pdf/2305.13245" target="_blank" rel="noopener noreferrer">GQA 원 논문 표 1<span class="sr-only">(새 탭에서 열림)</span></a></p>
+
+        <h2>읽고 나서</h2>
+        <p>처음에는 <strong>앞 토큰을 다시 계산하지 않으면 생성이 빨라진다</strong>는 정도로 KV Cache를 이해했다. GQA까지 읽고 나니 계산한 값을 저장하는 일과, 그 값을 생성 단계마다 메모리에서 읽어오는 일에도 각각 비용이 있다는 게 보였다. LLaMA를 읽을 때는 모델 크기를 줄여 추론 부담을 낮추는 방식이 기억에 남았다면, 이번에는 <strong>같은 수의 Query Head를 두고도 K와 V의 수를 바꿔 추론 비용을 줄일 수 있다</strong>는 점이 인상 깊었다.</p>
+
+        <h2>MHA, MQA, GQA 비교</h2>
+        <p>MHA, MQA, GQA의 개념이 마지막까지 혼동되어 다시 정리하며 끝내본다.</p>
+        <p>Query Head가 <strong>32개</strong>인 예시다. 같은 layer 수, 문맥 길이, head 차원, 정밀도에서 KV Cache 크기는 <strong>KV Head 수에 비례한다</strong>. GQA의 그룹 수를 1개로 두면 MQA가 되고, Query Head마다 그룹을 하나씩 두면 MHA와 같은 형태가 된다.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="attention-compare-caption">
+          <table>
+            <caption id="attention-compare-caption">Query Head 32개일 때 MHA, MQA, GQA의 KV Cache 크기 비교</caption>
+            <thead><tr><th scope="col">방식</th><th scope="col">Query Head 수</th><th scope="col">KV Head 수</th><th scope="col">K와 V를 사용하는 방식</th><th scope="col">MHA 대비 KV Cache</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">MHA (Multi-Head Attention)</th><td>32</td><td>32</td><td>각 Query Head가 자기 K와 V를 사용한다.</td><td>100%</td></tr>
+              <tr><th scope="row">MQA (Multi-Query Attention)</th><td>32</td><td>1</td><td>Query Head 32개가 K와 V 한 세트를 공유한다.</td><td>3.125%</td></tr>
+              <tr class="plain"><th scope="row">GQA-8 (Grouped-Query Attention)</th><td>32</td><td>8</td><td>Query Head 4개가 한 그룹을 이루고, 그룹 안에서 K와 V를 공유한다.</td><td>25%</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </main>
+
+    <footer class="site-foot">© <span id="year"></span> Wonseok Choi</footer>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="../data.js?v=20261230"></script>
+    <script src="../app.js?v=20261129d"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.querySelector('article'), { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }] })"></script>
+  </body>
+</html>

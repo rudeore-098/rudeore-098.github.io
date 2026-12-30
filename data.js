@@ -89,6 +89,13 @@ window.SITE = {
       tags: ['LLaMA', 'RMSNorm', 'SwiGLU', 'RoPE'],
       summary: '모델 크기와 학습 토큰 수, RMSNorm·SwiGLU·RoPE의 역할, GPT-3와의 질의응답 결과 및 Instruction Fine-tuning을 정리했습니다.',
     },
+    {
+      url: 'pages/kv-cache-gqa.html', lang: 'ko',
+      title: 'KV Cache와 GQA를 읽고',
+      category: 'study',
+      tags: ['KV Cache', 'GQA', 'MQA', '추론'],
+      summary: '토큰 생성 중 K와 V를 재사용하는 과정과, GQA가 KV Head를 공유해 캐시 크기와 추론 비용을 줄이는 방식을 정리했습니다.',
+    },
   ],
 
   // Section order on the main page, and labels used everywhere.
